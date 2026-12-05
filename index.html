@@ -59,7 +59,10 @@ footer{text-align:center;color:var(--sub);font-size:12px;margin-top:20px}
 </head>
 <body>
 <div class="wrap">
-  <h1>LRC Maker <small>歌詞打軸工具</small></h1>
+  <div class="row" style="justify-content:space-between;margin-bottom:6px">
+    <h1 style="margin:4px 0">LRC Maker <small>歌詞打軸工具</small></h1>
+    <button id="bReset" title="清空歌詞、時間、資訊和音樂，開始新的一首">↺ 全部重置</button>
+  </div>
 
   <!-- 播放器 -->
   <div class="card">
@@ -353,6 +356,20 @@ $('bShift').addEventListener('click', () => {
 $('bClear').addEventListener('click', () => {
   if (!confirm('確定清除所有時間戳？歌詞文字會保留。')) return;
   S.lines.forEach(l => l.time = null); S.cur = 0; render(); save();
+});
+
+$('bReset').addEventListener('click', () => {
+  if (!confirm('確定全部重置？歌詞、時間戳、歌曲資訊和已載入的音樂都會清空，無法復原。')) return;
+  try { localStorage.removeItem(KEY); } catch (e) {}
+  audio.pause(); audio.removeAttribute('src'); audio.load();
+  if (objUrl) { URL.revokeObjectURL(objUrl); objUrl = null; }
+  S.lines = []; S.cur = 0; S.audioName = '';
+  S.meta = { ti: '', ar: '', al: '', by: '' };
+  ['mTi', 'mAr', 'mAl', 'mBy', 'lyrics', 'out'].forEach(id => $(id).value = '');
+  $('audioName').textContent = '尚未載入（也可以直接把音樂或 .lrc 拖進頁面）';
+  $('tCur').textContent = $('tDur').textContent = fmt(0);
+  $('seek').max = 0; $('seek').value = 0;
+  updPlayBtn(); setTab('edit'); toast('已重置');
 });
 
 /* ---------- 預覽 ---------- */
