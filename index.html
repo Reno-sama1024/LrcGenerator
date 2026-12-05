@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LRC Maker - 歌詞打軸工具</title>
+<meta name="description" content="在瀏覽器裡為歌曲打軸，產生 .lrc 歌詞檔">
+<style>
+:root{--bg:#0f1115;--card:#171a21;--line:#262b36;--text:#e8eaf0;--sub:#8a92a6;--acc:#5b9cff;--acc-bg:rgba(91,156,255,.14);--ok:#4cc38a;--r:10px}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI","Noto Sans TC","Microsoft JhengHei",sans-serif}
+.wrap{max-width:900px;margin:0 auto;padding:16px 14px 120px}
+h1{font-size:20px;margin:4px 0 14px;font-weight:600}
+h1 small{color:var(--sub);font-weight:400;font-size:13px;margin-left:6px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:12px}
+button,.btn{background:#222734;color:var(--text);border:1px solid var(--line);border-radius:var(--r);padding:8px 12px;font:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:6px;justify-content:center;user-select:none;-webkit-tap-highlight-color:transparent}
+button:hover,.btn:hover{border-color:#3a4252}
+button:active{transform:scale(.97)}
+.primary{background:var(--acc)!important;border-color:var(--acc)!important;color:#fff!important}
+input,select,textarea{background:#11141a;color:var(--text);border:1px solid var(--line);border-radius:var(--r);padding:8px 10px;font:inherit;min-width:0}
+textarea{width:100%;min-height:280px;resize:vertical;font-family:ui-monospace,Consolas,monospace;font-size:14px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.mono{font-family:ui-monospace,Consolas,monospace}
+.sub{color:var(--sub);font-size:13px}
+input[type=range]{flex:1;min-width:120px;padding:0;accent-color:var(--acc)}
+.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.meta label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--sub)}
+.tabs{display:flex;gap:6px;margin-bottom:10px}
+.tabs button{flex:1;padding:8px 4px}
+.tabs button.on{background:var(--acc-bg);color:var(--acc);border-color:var(--acc)}
+.list{position:relative;max-height:55vh;overflow:auto;border:1px solid var(--line);border-radius:var(--r)}
+.ln{display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px solid var(--line);cursor:pointer}
+.ln:last-child{border-bottom:0}
+.ln .t{min-width:92px;color:var(--ok);font-size:13px}
+.ln .t.empty{color:#555c6b}
+.ln .x{flex:1;word-break:break-word}
+.ln .ops{display:flex;gap:4px}
+.ln .ops button{padding:2px 8px;font-size:12px}
+.ln.cur{background:var(--acc-bg)}
+.ln.cur .x{color:var(--acc);font-weight:600}
+.ln.flash{animation:fl .4s}
+@keyframes fl{from{background:rgba(76,195,138,.35)}}
+.empty-hint{padding:24px;text-align:center;color:var(--sub)}
+.preview{height:55vh;overflow:hidden;position:relative;border-radius:var(--r);-webkit-mask-image:linear-gradient(transparent,#000 25%,#000 75%,transparent);mask-image:linear-gradient(transparent,#000 25%,#000 75%,transparent)}
+.pv-inner{position:absolute;left:0;right:0;top:0;transition:transform .4s ease;text-align:center}
+.pv{padding:8px 12px;color:var(--sub);transition:color .25s,font-size .25s;font-size:17px}
+.pv.on{color:var(--text);font-size:22px;font-weight:600}
+.tapbar{position:fixed;left:0;right:0;bottom:0;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:rgba(15,17,21,.94);border-top:1px solid var(--line);display:none;z-index:5}
+.tapbar .in{max-width:900px;margin:0 auto;display:flex;gap:8px}
+.tapbar .tap{flex:1;height:64px;font-size:20px;font-weight:600;touch-action:manipulation}
+.tapbar .aux{width:80px;height:64px;touch-action:manipulation}
+.hidden{display:none!important}
+body.drop .wrap{outline:2px dashed var(--acc);outline-offset:4px;border-radius:14px}
+kbd{background:#222734;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;font-size:12px}
+.toast{position:fixed;left:50%;top:16px;transform:translateX(-50%);background:#222734;border:1px solid var(--line);padding:8px 16px;border-radius:999px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
+.toast.show{opacity:1}
+footer{text-align:center;color:var(--sub);font-size:12px;margin-top:20px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>LRC Maker <small>歌詞打軸工具</small></h1>
+
+  <!-- 播放器 -->
+  <div class="card">
+    <div class="row" style="margin-bottom:8px">
+      <label class="btn primary">選擇音樂<input type="file" id="fAudio" accept="audio/*" hidden></label>
+      <span id="audioName" class="sub">尚未載入（也可以直接把音樂或 .lrc 拖進頁面）</span>
+    </div>
+    <div class="row">
+      <button id="bPlay" title="播放 / 暫停" style="width:44px">▶</button>
+      <span id="tCur" class="mono">00:00.00</span>
+      <input type="range" id="seek" min="0" max="0" step="0.01" value="0" aria-label="進度">
+      <span id="tDur" class="mono sub">00:00.00</span>
+      <select id="rate" title="播放速度">
+        <option value="0.5">0.5x</option><option value="0.75">0.75x</option>
+        <option value="1" selected>1.0x</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option>
+      </select>
+    </div>
+    <audio id="audio" preload="auto"></audio>
+  </div>
+
+  <!-- 資訊 -->
+  <div class="card">
+    <div class="meta">
+      <label>標題 ti<input id="mTi"></label>
+      <label>歌手 ar<input id="mAr"></label>
+      <label>專輯 al<input id="mAl"></label>
+      <label>製作 by<input id="mBy"></label>
+      <label title="按下時自動減去這段時間，抵銷手指反應">打軸延遲補償 (ms)<input id="latency" type="number" step="10" value="0"></label>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button data-tab="edit" class="on">1 歌詞</button>
+    <button data-tab="tap">2 打軸</button>
+    <button data-tab="pv">3 預覽</button>
+    <button data-tab="out">4 輸出</button>
+  </div>
+
+  <!-- 1 歌詞 -->
+  <section id="tab-edit" class="card">
+    <div class="row" style="margin-bottom:8px">
+      <span class="sub" style="flex:1">一行一句，空行會略過。修改後重新套用，已打好的時間會盡量保留。</span>
+      <label class="btn">匯入 .lrc<input type="file" id="fLrc" accept=".lrc,.txt,text/plain" hidden></label>
+    </div>
+    <textarea id="lyrics" placeholder="把歌詞貼在這裡&#10;第一句&#10;第二句&#10;……"></textarea>
+    <div class="row" style="margin-top:8px;justify-content:flex-end">
+      <button id="bApply" class="primary">套用並開始打軸</button>
+    </div>
+  </section>
+
+  <!-- 2 打軸 -->
+  <section id="tab-tap" class="card hidden">
+    <div class="row sub" style="margin-bottom:8px;gap:12px">
+      <span><kbd>Space</kbd> 打軸（暫停時則播放）</span>
+      <span><kbd>Backspace</kbd> 退一行</span>
+      <span><kbd>←</kbd><kbd>→</kbd> ±2 秒</span>
+      <span><kbd>↑</kbd><kbd>↓</kbd> 選行</span>
+    </div>
+    <div class="list" id="list"></div>
+    <div class="row" style="margin-top:8px">
+      <input id="shiftMs" type="number" step="50" value="-200" style="width:96px" aria-label="平移毫秒">
+      <span class="sub">ms</span>
+      <button id="bShift">整體平移</button>
+      <span style="flex:1"></span>
+      <button id="bClear">清除所有時間</button>
+    </div>
+  </section>
+
+  <!-- 3 預覽 -->
+  <section id="tab-pv" class="card hidden">
+    <div class="preview" id="pv"><div class="pv-inner" id="pvIn"></div></div>
+  </section>
+
+  <!-- 4 輸出 -->
+  <section id="tab-out" class="card hidden">
+    <textarea id="out" readonly></textarea>
+    <div class="row" style="margin-top:8px">
+      <span id="outInfo" class="sub" style="flex:1"></span>
+      <button id="bCopy">複製</button>
+      <button id="bDl" class="primary">下載 .lrc</button>
+    </div>
+  </section>
+
+  <footer>所有處理都在你的瀏覽器裡完成，音樂不會上傳。進度會自動存在這台裝置。</footer>
+</div>
+
+<div class="tapbar" id="tapbar"><div class="in">
+  <button class="aux" id="bUndo">退一行</button>
+  <button class="tap primary" id="bTap">打軸</button>
+  <button class="aux" id="bPlay2">▶</button>
+</div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const audio = $('audio');
+const KEY = 'lrcmaker.v1';
+const S = { lines: [], cur: 0, meta: { ti: '', ar: '', al: '', by: '' }, latency: 0, audioName: '' };
+let tab = 'edit';
+
+/* ---------- 工具 ---------- */
+function fmt(t) {
+  if (t == null || isNaN(t)) return '--:--.--';
+  const cs = Math.round(Math.max(0, t) * 100);
+  const m = Math.floor(cs / 6000), s = Math.floor(cs % 6000 / 100), c = cs % 100;
+  return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0') + '.' + String(c).padStart(2, '0');
+}
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 1500);
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify({ lines: S.lines, cur: S.cur, meta: S.meta, latency: S.latency, raw: $('lyrics').value })); } catch (e) {}
+}
+function loadSaved() {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (!d) return;
+    S.lines = Array.isArray(d.lines) ? d.lines : [];
+    S.cur = Math.min(d.cur || 0, S.lines.length);
+    S.meta = Object.assign(S.meta, d.meta || {});
+    S.latency = +d.latency || 0;
+    $('lyrics').value = d.raw || '';
+  } catch (e) {}
+}
+function firstEmpty() {
+  const i = S.lines.findIndex(l => l.time == null);
+  return i < 0 ? S.lines.length : i;
+}
+
+/* ---------- 音樂 ---------- */
+let objUrl = null;
+function loadAudio(file) {
+  if (!file) return;
+  if (objUrl) URL.revokeObjectURL(objUrl);
+  objUrl = URL.createObjectURL(file);
+  audio.src = objUrl;
+  audio.playbackRate = +$('rate').value;
+  S.audioName = file.name.replace(/\.[^.]+$/, '');
+  $('audioName').textContent = file.name;
+  if (!S.meta.ti) { S.meta.ti = S.audioName; $('mTi').value = S.meta.ti; save(); }
+}
+function togglePlay() {
+  if (!audio.src) { toast('請先選擇音樂'); return; }
+  audio.paused ? audio.play() : audio.pause();
+}
+function updPlayBtn() {
+  const s = audio.paused ? '▶' : '❚❚';
+  $('bPlay').textContent = s; $('bPlay2').textContent = s;
+}
+function seekBy(d) { if (audio.src) audio.currentTime = Math.max(0, Math.min((audio.duration || 0), audio.currentTime + d)); }
+
+$('fAudio').addEventListener('change', e => { loadAudio(e.target.files[0]); e.target.value = ''; });
+$('bPlay').addEventListener('click', togglePlay);
+$('bPlay2').addEventListener('click', togglePlay);
+audio.addEventListener('play', updPlayBtn);
+audio.addEventListener('pause', updPlayBtn);
+audio.addEventListener('ended', updPlayBtn);
+audio.addEventListener('loadedmetadata', () => { $('seek').max = audio.duration; $('tDur').textContent = fmt(audio.duration); });
+let dragging = false;
+$('seek').addEventListener('input', e => { dragging = true; audio.currentTime = +e.target.value; });
+$('seek').addEventListener('change', () => { dragging = false; });
+$('rate').addEventListener('change', e => { audio.playbackRate = +e.target.value; e.target.blur(); });
+
+/* ---------- 資訊欄 ---------- */
+['ti', 'ar', 'al', 'by'].forEach(k => {
+  const el = $('m' + k[0].toUpperCase() + k[1]);
+  el.addEventListener('input', () => { S.meta[k] = el.value; save(); });
+});
+$('latency').addEventListener('input', e => { S.latency = +e.target.value || 0; save(); });
+
+/* ---------- 歌詞套用 / 匯入 ---------- */
+function applyLyrics() {
+  const texts = $('lyrics').value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  if (!texts.length) { toast('先貼上歌詞'); return; }
+  const old = S.lines; let p = 0;
+  // 依序比對同樣文字的舊行，保留已打的時間（允許中間插入或刪除幾行）
+  S.lines = texts.map(text => {
+    for (let j = p; j < Math.min(old.length, p + 6); j++) {
+      if (old[j].text === text) { p = j + 1; return { text, time: old[j].time }; }
+    }
+    return { text, time: null };
+  });
+  S.cur = firstEmpty();
+  save(); setTab('tap');
+}
+function parseLrc(txt) {
+  const lines = [], meta = {};
+  txt.replace(/^﻿/, '').split(/\r?\n/).forEach(raw => {
+    const mm = raw.match(/^\s*\[(ti|ar|al|by):(.*)\]\s*$/i);
+    if (mm) { meta[mm[1].toLowerCase()] = mm[2].trim(); return; }
+    const re = /\[(\d+):(\d+(?:\.\d+)?)\]/g;
+    const times = []; let m, last = 0;
+    while ((m = re.exec(raw))) {
+      if (raw.slice(last, m.index).trim()) break;
+      times.push(+m[1] * 60 + +m[2]); last = re.lastIndex;
+    }
+    const text = raw.slice(last).replace(/<\d+:\d+(?:\.\d+)?>/g, '').trim();
+    if (!times.length || !text) return;
+    times.forEach(t => lines.push({ time: Math.round(t * 100) / 100, text }));
+  });
+  lines.sort((a, b) => a.time - b.time);
+  return { lines, meta };
+}
+function importLrc(file) {
+  const r = new FileReader();
+  r.onload = () => {
+    const { lines, meta } = parseLrc(String(r.result));
+    if (!lines.length) { toast('這個檔案裡找不到有時間的歌詞'); return; }
+    S.lines = lines;
+    Object.assign(S.meta, meta);
+    $('mTi').value = S.meta.ti; $('mAr').value = S.meta.ar; $('mAl').value = S.meta.al; $('mBy').value = S.meta.by;
+    $('lyrics').value = lines.map(l => l.text).join('\n');
+    S.cur = firstEmpty();
+    save(); setTab('tap'); toast('已匯入 ' + lines.length + ' 行');
+  };
+  r.readAsText(file, 'utf-8');
+}
+$('bApply').addEventListener('click', applyLyrics);
+$('fLrc').addEventListener('change', e => { if (e.target.files[0]) importLrc(e.target.files[0]); e.target.value = ''; });
+
+/* ---------- 打軸 ---------- */
+function tap() {
+  if (!S.lines.length) { toast('先在「歌詞」頁貼上歌詞'); return; }
+  if (!audio.src) { toast('請先選擇音樂'); return; }
+  if (audio.paused) { audio.play(); return; }
+  if (S.cur >= S.lines.length) { toast('已經是最後一行了'); return; }
+  const t = Math.max(0, audio.currentTime - S.latency / 1000);
+  S.lines[S.cur].time = Math.round(t * 100) / 100;
+  const done = S.cur;
+  S.cur++;
+  render(done); save();
+}
+function undo() {
+  if (S.cur <= 0) return;
+  S.cur--;
+  const ln = S.lines[S.cur];
+  if (ln.time != null && audio.src) audio.currentTime = Math.max(0, ln.time - 2);
+  ln.time = null;
+  render(); save();
+}
+function render(flashIdx) {
+  const L = $('list');
+  L.textContent = '';
+  if (!S.lines.length) {
+    const d = document.createElement('div'); d.className = 'empty-hint';
+    d.textContent = '還沒有歌詞，先到「歌詞」頁貼上。'; L.append(d); return;
+  }
+  const frag = document.createDocumentFragment();
+  S.lines.forEach((ln, i) => {
+    const r = document.createElement('div');
+    r.className = 'ln' + (i === S.cur ? ' cur' : '') + (i === flashIdx ? ' flash' : '');
+    r.dataset.i = i;
+    const t = document.createElement('span');
+    t.className = 't mono' + (ln.time == null ? ' empty' : '');
+    t.textContent = '[' + fmt(ln.time) + ']';
+    const x = document.createElement('span'); x.className = 'x'; x.textContent = ln.text;
+    const ops = document.createElement('span'); ops.className = 'ops';
+    [['-', '−0.1s'], ['+', '+0.1s'], ['x', '清除']].forEach(([op, title]) => {
+      const b = document.createElement('button');
+      b.dataset.op = op; b.title = title; b.textContent = op === 'x' ? '×' : (op === '-' ? '−' : '+');
+      ops.append(b);
+    });
+    r.append(t, x, ops); frag.append(r);
+  });
+  L.append(frag);
+  const c = L.children[Math.min(S.cur, S.lines.length - 1)];
+  if (c) L.scrollTo({ top: c.offsetTop - L.clientHeight / 2 + c.offsetHeight / 2, behavior: 'smooth' });
+}
+$('list').addEventListener('click', e => {
+  const r = e.target.closest('.ln'); if (!r) return;
+  const i = +r.dataset.i, ln = S.lines[i];
+  const b = e.target.closest('button');
+  if (b) {
+    if (b.dataset.op === 'x') ln.time = null;
+    else if (ln.time != null) ln.time = Math.max(0, Math.round((ln.time + (b.dataset.op === '+' ? 0.1 : -0.1)) * 100) / 100);
+    if (b.dataset.op === 'x' && i < S.cur) S.cur = i;
+  } else {
+    S.cur = i;
+    if (ln.time != null && audio.src) audio.currentTime = ln.time;
+  }
+  render(); save();
+});
+$('bTap').addEventListener('pointerdown', e => { e.preventDefault(); tap(); });
+$('bUndo').addEventListener('click', undo);
+$('bShift').addEventListener('click', () => {
+  const ms = +$('shiftMs').value || 0;
+  S.lines.forEach(l => { if (l.time != null) l.time = Math.max(0, Math.round((l.time + ms / 1000) * 100) / 100); });
+  render(); save(); toast('已平移 ' + ms + ' ms');
+});
+$('bClear').addEventListener('click', () => {
+  if (!confirm('確定清除所有時間戳？歌詞文字會保留。')) return;
+  S.lines.forEach(l => l.time = null); S.cur = 0; render(); save();
+});
+
+/* ---------- 預覽 ---------- */
+let pvLines = [], pvIdx = -2;
+function buildPreview() {
+  pvLines = S.lines.filter(l => l.time != null).slice().sort((a, b) => a.time - b.time);
+  const inner = $('pvIn'); inner.textContent = '';
+  if (!pvLines.length) {
+    const d = document.createElement('div'); d.className = 'pv'; d.textContent = '還沒有打好時間的歌詞';
+    inner.append(d);
+  }
+  pvLines.forEach(l => { const d = document.createElement('div'); d.className = 'pv'; d.textContent = l.text; inner.append(d); });
+  pvIdx = -2;
+}
+function findIdx(t) { // 二分搜尋：最後一個 time <= t 的行
+  let lo = 0, hi = pvLines.length - 1, ans = -1;
+  while (lo <= hi) { const mid = (lo + hi) >> 1; if (pvLines[mid].time <= t) { ans = mid; lo = mid + 1; } else hi = mid - 1; }
+  return ans;
+}
+function updPreview() {
+  const idx = findIdx(audio.currentTime);
+  if (idx === pvIdx) return;
+  const inner = $('pvIn'), kids = inner.children;
+  if (kids[pvIdx]) kids[pvIdx].classList.remove('on');
+  pvIdx = idx;
+  const el = kids[Math.max(0, idx)];
+  if (idx >= 0 && el) el.classList.add('on');
+  if (el) inner.style.transform = `translateY(${$('pv').clientHeight / 2 - el.offsetTop - el.offsetHeight / 2}px)`;
+}
+
+/* ---------- 輸出 ---------- */
+function buildLrc() {
+  const out = [], m = S.meta;
+  ['ti', 'ar', 'al', 'by'].forEach(k => { if (m[k]) out.push(`[${k}:${m[k]}]`); });
+  const timed = S.lines.filter(l => l.time != null).slice().sort((a, b) => a.time - b.time);
+  if (out.length && timed.length) out.push('');
+  timed.forEach(l => out.push(`[${fmt(l.time)}]${l.text}`));
+  return { text: out.join('\n') + '\n', missing: S.lines.length - timed.length };
+}
+function refreshOut() {
+  const { text, missing } = buildLrc();
+  $('out').value = text;
+  $('outInfo').textContent = missing ? `還有 ${missing} 行沒打時間，不會被輸出` : '全部行都已打好';
+}
+$('bDl').addEventListener('click', () => {
+  const { text } = buildLrc();
+  const name = ((S.meta.ti || S.audioName || 'lyrics').replace(/[\\/:*?"<>|]/g, '_')) + '.lrc';
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+  const a = document.createElement('a'); a.href = url; a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+$('bCopy').addEventListener('click', async () => {
+  const text = buildLrc().text;
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) { $('out').select(); document.execCommand('copy'); }
+  toast('已複製');
+});
+
+/* ---------- 分頁 ---------- */
+function setTab(name) {
+  tab = name;
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  ['edit', 'tap', 'pv', 'out'].forEach(n => $('tab-' + n).classList.toggle('hidden', n !== name));
+  $('tapbar').style.display = name === 'tap' ? 'block' : 'none';
+  if (name === 'tap') render();
+  if (name === 'pv') buildPreview();
+  if (name === 'out') refreshOut();
+}
+document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
+
+/* ---------- 鍵盤 ---------- */
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input, textarea, select') || e.ctrlKey || e.metaKey || e.altKey) return;
+  switch (e.code) {
+    case 'Space': e.preventDefault(); if (e.repeat) return; tab === 'tap' ? tap() : togglePlay(); break;
+    case 'Backspace': if (tab === 'tap') { e.preventDefault(); undo(); } break;
+    case 'ArrowLeft': e.preventDefault(); seekBy(-2); break;
+    case 'ArrowRight': e.preventDefault(); seekBy(2); break;
+    case 'ArrowUp': if (tab === 'tap') { e.preventDefault(); S.cur = Math.max(0, S.cur - 1); render(); } break;
+    case 'ArrowDown': if (tab === 'tap') { e.preventDefault(); S.cur = Math.min(S.lines.length, S.cur + 1); render(); } break;
+  }
+});
+// 點完按鈕就移開焦點，避免之後按空白鍵又觸發那顆按鈕
+document.addEventListener('click', e => { const b = e.target.closest('button'); if (b) b.blur(); });
+
+/* ---------- 拖放 ---------- */
+document.addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('drop'); });
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drop'); });
+document.addEventListener('drop', e => {
+  e.preventDefault(); document.body.classList.remove('drop');
+  [...e.dataTransfer.files].forEach(f => {
+    if (/\.(lrc|txt)$/i.test(f.name)) importLrc(f);
+    else if (f.type.startsWith('audio/') || /\.(mp3|flac|wav|ogg|m4a|aac|opus)$/i.test(f.name)) loadAudio(f);
+  });
+});
+
+/* ---------- 主迴圈 ---------- */
+function loop() {
+  if (audio.src) {
+    $('tCur').textContent = fmt(audio.currentTime);
+    if (!dragging) $('seek').value = audio.currentTime;
+    if (tab === 'pv') updPreview();
+  }
+  requestAnimationFrame(loop);
+}
+
+/* ---------- 初始化 ---------- */
+loadSaved();
+$('mTi').value = S.meta.ti; $('mAr').value = S.meta.ar; $('mAl').value = S.meta.al; $('mBy').value = S.meta.by;
+$('latency').value = S.latency;
+if (S.lines.length) setTab('tap');
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
