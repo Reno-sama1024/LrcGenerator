@@ -2,7 +2,7 @@
 
 在瀏覽器裡為歌曲打軸，產生 `.lrc` 歌詞檔。不用安裝、不用註冊，音樂也不會上傳。
 
-**👉 線上使用：https://你的帳號.github.io/lrc-maker/**
+**👉 線上使用：https://reno-sama1024.github.io/LrcGenerator/**
 
 ![screenshot](screenshot.png)
 
