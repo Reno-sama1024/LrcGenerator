@@ -38,6 +38,10 @@ input[type=range]{flex:1;min-width:120px;padding:0;accent-color:var(--acc)}
 .ln .ops button{padding:2px 8px;font-size:12px}
 .ln.cur{background:var(--acc-bg)}
 .ln.cur .x{color:var(--acc);font-weight:600}
+.ln.gs{border-top:2px solid #3a4252}
+.ln .x .pre{color:var(--sub)}
+.ln.cur .x .pre{color:var(--acc);opacity:.6}
+.pv .rest{opacity:.3}
 .ln.flash{animation:fl .4s}
 @keyframes fl{from{background:rgba(76,195,138,.35)}}
 .empty-hint{padding:24px;text-align:center;color:var(--sub)}
@@ -107,6 +111,19 @@ footer{text-align:center;color:var(--sub);font-size:12px;margin-top:20px}
       <span class="sub" style="flex:1">一行一句，空行會略過。修改後重新套用，已打好的時間會盡量保留。</span>
       <label class="btn">匯入 .lrc<input type="file" id="fLrc" accept=".lrc,.txt,text/plain" hidden></label>
     </div>
+    <div class="row" style="margin-bottom:8px">
+      <span class="sub">模式</span>
+      <select id="mode">
+        <option value="line">逐行（一句按一下）</option>
+        <option value="cumul">逐字累積（一個字按一下）</option>
+      </select>
+    </div>
+    <div id="cumulHint" class="sub hidden" style="margin-bottom:8px">
+      逐字累積：每按一下多長出一段，匯出時一句會展開成一行行逐漸變長的歌詞。<br>
+      沒有 <kbd>|</kbd> 的行自動拆：每個漢字／假名／標點一段，英文一個單字一段。<br>
+      想自己決定每下出哪幾個字就用 <kbd>|</kbd> 分隔，例如 <span class="mono">Fri|day| night</span>、<span class="mono">君|と明日は|イ|コー|ル</span>。<br>
+      換行＝從空白重新長，要做「縮回去」效果就直接換一行。
+    </div>
     <textarea id="lyrics" placeholder="把歌詞貼在這裡&#10;第一句&#10;第二句&#10;……"></textarea>
     <div class="row" style="margin-top:8px;justify-content:flex-end">
       <button id="bApply" class="primary">套用並開始打軸</button>
@@ -140,6 +157,10 @@ footer{text-align:center;color:var(--sub);font-size:12px;margin-top:20px}
   <section id="tab-out" class="card hidden">
     <textarea id="out" readonly></textarea>
     <div class="row" style="margin-top:8px">
+      <select id="outFmt" title="輸出格式">
+        <option value="std">標準 LRC</option>
+        <option value="enh">增強型逐字 LRC</option>
+      </select>
       <span id="outInfo" class="sub" style="flex:1"></span>
       <button id="bCopy">複製</button>
       <button id="bDl" class="primary">下載 .lrc</button>
@@ -160,7 +181,7 @@ footer{text-align:center;color:var(--sub);font-size:12px;margin-top:20px}
 const $ = id => document.getElementById(id);
 const audio = $('audio');
 const KEY = 'lrcmaker.v1';
-const S = { lines: [], cur: 0, meta: { ti: '', ar: '', al: '', by: '' }, latency: 0, audioName: '' };
+const S = { lines: [], cur: 0, meta: { ti: '', ar: '', al: '', by: '' }, latency: 0, audioName: '', mode: 'line' };
 let tab = 'edit';
 
 /* ---------- 工具 ---------- */
@@ -175,7 +196,7 @@ function toast(msg) {
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 1500);
 }
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify({ lines: S.lines, cur: S.cur, meta: S.meta, latency: S.latency, raw: $('lyrics').value })); } catch (e) {}
+  try { localStorage.setItem(KEY, JSON.stringify({ lines: S.lines, cur: S.cur, meta: S.meta, latency: S.latency, mode: S.mode, raw: $('lyrics').value })); } catch (e) {}
 }
 function loadSaved() {
   try {
@@ -185,6 +206,7 @@ function loadSaved() {
     S.cur = Math.min(d.cur || 0, S.lines.length);
     S.meta = Object.assign(S.meta, d.meta || {});
     S.latency = +d.latency || 0;
+    S.mode = d.mode === 'cumul' ? 'cumul' : 'line';
     $('lyrics').value = d.raw || '';
   } catch (e) {}
 }
@@ -235,20 +257,79 @@ $('rate').addEventListener('change', e => { audio.playbackRate = +e.target.value
 $('latency').addEventListener('input', e => { S.latency = +e.target.value || 0; save(); });
 
 /* ---------- 歌詞套用 / 匯入 ---------- */
+// 自動拆段：英數連成一個單字，其餘每個字元一段；空白黏到前一段
+function autoSplit(line) {
+  const units = [];
+  (line.match(/[A-Za-z0-9À-ɏ'’]+|\s+|[\s\S]/gu) || []).forEach(u => {
+    if (/^\s+$/.test(u) && units.length) units[units.length - 1] += u;
+    else units.push(u);
+  });
+  return units;
+}
+// 把歌詞原稿展開成要打軸的「步」
+function expandLyrics(raw) {
+  const rows = raw.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  if (S.mode !== 'cumul') return rows.map(t => ({ text: t.replace(/\|/g, '').trim() })).filter(x => x.text);
+  const out = [];
+  rows.forEach((row, g) => {
+    const segs = row.includes('|') ? row.split('|') : autoSplit(row);
+    let acc = '', carry = '';
+    segs.forEach(s => {
+      if (!s.trim()) { carry += s; return; }
+      acc += carry + s; carry = '';
+      out.push({ text: acc.trim(), seg: s, g });
+    });
+  });
+  return out;
+}
 function applyLyrics() {
-  const texts = $('lyrics').value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-  if (!texts.length) { toast('先貼上歌詞'); return; }
+  const steps = expandLyrics($('lyrics').value);
+  if (!steps.length) { toast('先貼上歌詞'); return; }
   const old = S.lines; let p = 0;
+  const win = S.mode === 'cumul' ? 16 : 6;
   // 依序比對同樣文字的舊行，保留已打的時間（允許中間插入或刪除幾行）
-  S.lines = texts.map(text => {
-    for (let j = p; j < Math.min(old.length, p + 6); j++) {
-      if (old[j].text === text) { p = j + 1; return { text, time: old[j].time }; }
+  S.lines = steps.map(st => {
+    for (let j = p; j < Math.min(old.length, p + win); j++) {
+      if (old[j].text === st.text) { p = j + 1; return Object.assign(st, { time: old[j].time }); }
     }
-    return { text, time: null };
+    return Object.assign(st, { time: null });
   });
   S.cur = firstEmpty();
   save(); setTab('tap');
+  if (S.mode === 'cumul') toast('展開成 ' + S.lines.length + ' 步');
 }
+// 匯入時偵測「累積式」LRC，還原成用 | 分段的原稿
+function collapseCumul(lines) {
+  let ext = 0;
+  const isExt = (a, b) => b.length > a.length && b.startsWith(a);
+  for (let i = 1; i < lines.length; i++) if (isExt(lines[i - 1].text, lines[i].text)) ext++;
+  if (lines.length < 4 || ext < lines.length * 0.4) return null;
+  const raw = [], steps = [];
+  let g = -1, prev = null, segs = [];
+  const flush = () => { if (segs.length) raw.push(segs.join('|') + (segs.length === 1 ? '|' : '')); };
+  lines.forEach(l => {
+    if (prev !== null && isExt(prev, l.text)) {
+      const s = l.text.slice(prev.length);
+      segs.push(s); steps.push({ text: l.text, time: l.time, seg: s, g });
+    } else {
+      flush(); g++; segs = [l.text];
+      steps.push({ text: l.text, time: l.time, seg: l.text, g });
+    }
+    prev = l.text;
+  });
+  flush();
+  return { raw: raw.join('\n'), steps };
+}
+function syncModeUI() {
+  $('mode').value = S.mode;
+  $('cumulHint').classList.toggle('hidden', S.mode !== 'cumul');
+  $('outFmt').disabled = S.mode !== 'cumul';
+  if (S.mode !== 'cumul') $('outFmt').value = 'std';
+}
+$('mode').addEventListener('change', e => {
+  S.mode = e.target.value; e.target.blur();
+  syncModeUI(); save(); toast('換了模式，按「套用」才會生效');
+});
 function parseLrc(txt) {
   const lines = [], meta = {};
   txt.replace(/^﻿/, '').split(/\r?\n/).forEach(raw => {
@@ -272,12 +353,18 @@ function importLrc(file) {
   r.onload = () => {
     const { lines, meta } = parseLrc(String(r.result));
     if (!lines.length) { toast('這個檔案裡找不到有時間的歌詞'); return; }
-    S.lines = lines;
     Object.assign(S.meta, meta);
     $('mTi').value = S.meta.ti; $('mAr').value = S.meta.ar; $('mAl').value = S.meta.al; $('mBy').value = S.meta.by;
-    $('lyrics').value = lines.map(l => l.text).join('\n');
+    const c = collapseCumul(lines);
+    if (c) {
+      S.mode = 'cumul'; S.lines = c.steps; $('lyrics').value = c.raw;
+    } else {
+      S.mode = 'line'; S.lines = lines; $('lyrics').value = lines.map(l => l.text).join('\n');
+    }
+    syncModeUI();
     S.cur = firstEmpty();
-    save(); setTab('tap'); toast('已匯入 ' + lines.length + ' 行');
+    save(); setTab('tap');
+    toast(c ? '偵測到逐字累積格式，已還原成 ' + (c.steps.length ? c.steps[c.steps.length - 1].g + 1 : 0) + ' 句' : '已匯入 ' + lines.length + ' 行');
   };
   r.readAsText(file, 'utf-8');
 }
@@ -314,12 +401,18 @@ function render(flashIdx) {
   const frag = document.createDocumentFragment();
   S.lines.forEach((ln, i) => {
     const r = document.createElement('div');
-    r.className = 'ln' + (i === S.cur ? ' cur' : '') + (i === flashIdx ? ' flash' : '');
+    const gs = ln.seg != null && i > 0 && S.lines[i - 1].g !== ln.g;
+    r.className = 'ln' + (i === S.cur ? ' cur' : '') + (i === flashIdx ? ' flash' : '') + (gs ? ' gs' : '');
     r.dataset.i = i;
     const t = document.createElement('span');
     t.className = 't mono' + (ln.time == null ? ' empty' : '');
     t.textContent = '[' + fmt(ln.time) + ']';
-    const x = document.createElement('span'); x.className = 'x'; x.textContent = ln.text;
+    const x = document.createElement('span'); x.className = 'x';
+    if (ln.seg != null) { // 累積模式：前面已出現的部分變暗，新長出來的亮
+      const nw = ln.seg.trim(), cut = ln.text.length - nw.length;
+      const pre = document.createElement('span'); pre.className = 'pre'; pre.textContent = ln.text.slice(0, cut);
+      x.append(pre, ln.text.slice(cut));
+    } else x.textContent = ln.text;
     const ops = document.createElement('span'); ops.className = 'ops';
     [['-', '−0.1s'], ['+', '+0.1s'], ['x', '清除']].forEach(([op, title]) => {
       const b = document.createElement('button');
@@ -373,16 +466,32 @@ $('bReset').addEventListener('click', () => {
 });
 
 /* ---------- 預覽 ---------- */
-let pvLines = [], pvIdx = -2;
+// 同一句（同一個 g）的步合併成預覽裡的一行，播到哪一步就亮到哪
+let pvLines = [], pvIdx = -2, pvFull = [], pvOn = -1;
 function buildPreview() {
-  pvLines = S.lines.filter(l => l.time != null).slice().sort((a, b) => a.time - b.time);
+  pvLines = S.lines.map((l, i) => Object.assign({ key: l.g != null ? 'g' + l.g : 'i' + i }, l))
+    .filter(l => l.time != null).sort((a, b) => a.time - b.time);
   const inner = $('pvIn'); inner.textContent = '';
+  pvFull = []; pvOn = -1;
+  const pos = {};
+  pvLines.forEach(l => {
+    if (!(l.key in pos)) { pos[l.key] = pvFull.length; pvFull.push(l.text); }
+    const k = pos[l.key];
+    if (l.text.length > pvFull[k].length) pvFull[k] = l.text;
+    l.pi = k;
+  });
   if (!pvLines.length) {
     const d = document.createElement('div'); d.className = 'pv'; d.textContent = '還沒有打好時間的歌詞';
     inner.append(d);
   }
-  pvLines.forEach(l => { const d = document.createElement('div'); d.className = 'pv'; d.textContent = l.text; inner.append(d); });
+  pvFull.forEach(t => { const d = document.createElement('div'); d.className = 'pv'; d.textContent = t; inner.append(d); });
   pvIdx = -2;
+}
+function paintPv(el, full, shown) {
+  el.textContent = '';
+  if (shown == null || shown === full || !full.startsWith(shown)) { el.textContent = shown == null ? full : shown; return; }
+  const r = document.createElement('span'); r.className = 'rest'; r.textContent = full.slice(shown.length);
+  el.append(shown, r);
 }
 function findIdx(t) { // 二分搜尋：最後一個 time <= t 的行
   let lo = 0, hi = pvLines.length - 1, ans = -1;
@@ -393,10 +502,11 @@ function updPreview() {
   const idx = findIdx(audio.currentTime);
   if (idx === pvIdx) return;
   const inner = $('pvIn'), kids = inner.children;
-  if (kids[pvIdx]) kids[pvIdx].classList.remove('on');
   pvIdx = idx;
-  const el = kids[Math.max(0, idx)];
-  if (idx >= 0 && el) el.classList.add('on');
+  const pi = idx >= 0 ? pvLines[idx].pi : 0;
+  if (pvOn >= 0 && pvOn !== pi && kids[pvOn]) { kids[pvOn].classList.remove('on'); paintPv(kids[pvOn], pvFull[pvOn]); }
+  const el = kids[pi];
+  if (idx >= 0 && el) { el.classList.add('on'); paintPv(el, pvFull[pi], pvLines[idx].text); pvOn = pi; }
   if (el) inner.style.transform = `translateY(${$('pv').clientHeight / 2 - el.offsetTop - el.offsetHeight / 2}px)`;
 }
 
@@ -405,10 +515,26 @@ function buildLrc() {
   const out = [], m = S.meta;
   ['ti', 'ar', 'al', 'by'].forEach(k => { if (m[k]) out.push(`[${k}:${m[k]}]`); });
   const timed = S.lines.filter(l => l.time != null).slice().sort((a, b) => a.time - b.time);
+  const missing = S.lines.length - timed.length;
   if (out.length && timed.length) out.push('');
-  timed.forEach(l => out.push(`[${fmt(l.time)}]${l.text}`));
-  return { text: out.join('\n') + '\n', missing: S.lines.length - timed.length };
+  if (S.mode === 'cumul' && $('outFmt').value === 'enh') {
+    // 增強型：一句一行，每段前面放 <mm:ss.xx>；沒打時間的段併進前一段
+    const groups = new Map();
+    S.lines.forEach(l => {
+      if (!groups.has(l.g)) groups.set(l.g, []);
+      const arr = groups.get(l.g);
+      if (l.time != null) arr.push({ t: l.time, s: l.seg });
+      else if (arr.length) arr[arr.length - 1].s += l.seg;
+    });
+    [...groups.values()].filter(a => a.length).sort((a, b) => a[0].t - b[0].t).forEach(a => {
+      out.push(`[${fmt(a[0].t)}]` + a.map(p => `<${fmt(p.t)}>${p.s}`).join('').trimEnd());
+    });
+  } else {
+    timed.forEach(l => out.push(`[${fmt(l.time)}]${l.text}`));
+  }
+  return { text: out.join('\n') + '\n', missing };
 }
+$('outFmt').addEventListener('change', e => { e.target.blur(); refreshOut(); });
 function refreshOut() {
   const { text, missing } = buildLrc();
   $('out').value = text;
@@ -481,6 +607,7 @@ function loop() {
 loadSaved();
 $('mTi').value = S.meta.ti; $('mAr').value = S.meta.ar; $('mAl').value = S.meta.al; $('mBy').value = S.meta.by;
 $('latency').value = S.latency;
+syncModeUI();
 if (S.lines.length) setTab('tap');
 requestAnimationFrame(loop);
 </script>
